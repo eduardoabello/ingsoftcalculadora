@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Calculadora</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Syne:wght@400;700&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: #0d0d0f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Share Tech Mono', monospace;
+      color: #e0ffe8;
+    }
+
+    .calc {
+      background: #111318;
+      border: 1px solid #2aff7a33;
+      border-radius: 16px;
+      padding: 2rem;
+      width: 340px;
+      box-shadow: 0 0 40px #2aff7a18, 0 8px 32px #0008;
+    }
+
+    .title {
+      font-family: 'Syne', sans-serif;
+      font-size: 0.75rem;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      color: #2aff7a;
+      margin-bottom: 1.5rem;
+      opacity: 0.7;
+    }
+
+    /* Pantalla principal */
+    #display {
+      background: #0a0c0f;
+      border: 1px solid #2aff7a22;
+      border-radius: 8px;
+      padding: 1rem 1.25rem;
+      font-size: 2rem;
+      color: #e0ffe8;
+      text-align: right;
+      min-height: 64px;
+      margin-bottom: 0.5rem;
+      word-break: break-all;
+      transition: color 0.2s;
+    }
+
+    /* Cuadro de texto (expresión string enviada a la API) */
+    #string-preview {
+      font-size: 0.7rem;
+      color: #2aff7a88;
+      text-align: right;
+      margin-bottom: 1.25rem;
+      min-height: 1rem;
+      letter-spacing: 0.05em;
+    }
+
+    /* Grid de botones */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.5rem;
+    }
+
+    button {
+      background: #1a1d24;
+      border: 1px solid #ffffff0d;
+      border-radius: 8px;
+      color: #e0ffe8;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 1.1rem;
+      padding: 1rem 0;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s, box-shadow 0.15s;
+    }
+
+    button:hover  { background: #232630; }
+    button:active { transform: scale(0.95); }
+
+    .btn-op  { color: #2aff7a; border-color: #2aff7a22; }
+    .btn-eq  {
+      grid-column: span 2;
+      background: #2aff7a;
+      color: #0d0d0f;
+      font-weight: bold;
+      border: none;
+      box-shadow: 0 0 16px #2aff7a44;
+    }
+    .btn-eq:hover  { background: #40ffaa; box-shadow: 0 0 24px #2aff7a66; }
+    .btn-clear { color: #ff5555; border-color: #ff555522; }
+
+    /* Resultado */
+    #resultado {
+      margin-top: 1rem;
+      font-size: 0.8rem;
+      color: #2aff7a;
+      text-align: right;
+      min-height: 1.2rem;
+      letter-spacing: 0.05em;
+      transition: opacity 0.3s;
+    }
+
+    #resultado.error { color: #ff5555; }
+
+    /* Spinner */
+    .loading::after {
+      content: ' ⟳';
+      display: inline-block;
+      animation: spin 0.6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<div class="calc">
+  <div class="title">// Calculadora 3 capas</div>
+
+  <div id="display">0</div>
+  <div id="string-preview">string → API: ""</div>
+
+  <div class="grid">
+    <button class="btn-clear" onclick="limpiar()">C</button>
+    <button class="btn-clear" onclick="borrar()">⌫</button>
+    <button class="btn-op"    onclick="agregar('%')">%</button>
+    <button class="btn-op"    onclick="agregar('+')">+</button>
+
+    <button onclick="agregar('7')">7</button>
+    <button onclick="agregar('8')">8</button>
+    <button onclick="agregar('9')">9</button>
+    <button class="btn-op" onclick="agregar('+')">＋</button>
+
+    <button onclick="agregar('4')">4</button>
+    <button onclick="agregar('5')">5</button>
+    <button onclick="agregar('6')">6</button>
+    <button onclick="agregar('+')">＋</button>
+
+    <button onclick="agregar('1')">1</button>
+    <button onclick="agregar('2')">2</button>
+    <button onclick="agregar('3')">3</button>
+    <button onclick="agregar('.')">.</button>
+
+    <button onclick="agregar('0')">0</button>
+    <button onclick="agregar('00')">00</button>
+    <button class="btn-eq" onclick="calcular()">=</button>
+  </div>
+
+  <div id="resultado"></div>
+</div>
+
+<script>
+  // En Docker el navegador accede desde la máquina host, no desde dentro del contenedor
+  const API_URL = "http://localhost:8000/sumar";
+
+  let expresion = "";
+
+  function actualizar() {
+    const display = document.getElementById("display");
+    const preview = document.getElementById("string-preview");
+    display.textContent = expresion || "0";
+    preview.textContent = `string → API: "${expresion}"`;
+  }
+
+  function agregar(valor) {
+    // Evitar múltiples puntos en el mismo número
+    if (valor === ".") {
+      const partes = expresion.split("+");
+      if (partes[partes.length - 1].includes(".")) return;
+    }
+    expresion += valor;
+    actualizar();
+    document.getElementById("resultado").textContent = "";
+    document.getElementById("resultado").className = "";
+  }
+
+  function limpiar() {
+    expresion = "";
+    actualizar();
+    document.getElementById("resultado").textContent = "";
+    document.getElementById("resultado").className = "";
+  }
+
+  function borrar() {
+    expresion = expresion.slice(0, -1);
+    actualizar();
+  }
+
+  async function calcular() {
+    if (!expresion) return;
+
+    const resEl = document.getElementById("resultado");
+    resEl.textContent = "calculando";
+    resEl.className = "loading";
+
+    try {
+      // ── CAPA API ── Envía el string al backend FastAPI
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expresion: expresion })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Error del servidor");
+      }
+
+      // Mostrar resultado
+      const num = data.resultado % 1 === 0
+        ? data.resultado.toFixed(0)
+        : data.resultado.toFixed(4).replace(/\.?0+$/, "");
+
+      document.getElementById("display").textContent = num;
+      resEl.textContent = `← backend devolvió: ${data.resultado}`;
+      resEl.className = "";
+
+      expresion = String(data.resultado);
+      document.getElementById("string-preview").textContent = `string → API: "${expresion}"`;
+
+    } catch (err) {
+      resEl.textContent = `✕ ${err.message}`;
+      resEl.className = "error";
+    }
+  }
+
+  // Soporte teclado
+  document.addEventListener("keydown", (e) => {
+    if (e.key >= "0" && e.key <= "9") agregar(e.key);
+    else if (e.key === "+") agregar("+");
+    else if (e.key === ".") agregar(".");
+    else if (e.key === "Enter" || e.key === "=") calcular();
+    else if (e.key === "Backspace") borrar();
+    else if (e.key === "Escape") limpiar();
+  });
+</script>
+
+</body>
+</html>
